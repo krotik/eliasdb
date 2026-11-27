@@ -334,10 +334,11 @@ func (cdsm *CachedDiskStorageManager) llRemoveEntry(entry *cacheEntry) {
 
 	if entry.prev != nil {
 		entry.prev.next = entry.next
-		entry.prev = nil
 	}
 	if entry.next != nil {
 		entry.next.prev = entry.prev
-		entry.next = nil
 	}
+
+	entry.prev = nil
+	entry.next = nil
 }

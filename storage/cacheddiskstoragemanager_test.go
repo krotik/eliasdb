@@ -401,3 +401,67 @@ func TestCachedDiskStorageManagerCacheManagement(t *testing.T) {
 		t.Error(err)
 	}
 }
+
+func TestCachedDiskStorageManagerCacheListIntegrity(t *testing.T) {
+
+	dsm := NewDiskStorageManager(DBDIR+"/ctest4", false, false, true, true)
+
+	cdsm := NewCachedDiskStorageManager(dsm, 3)
+	defer func() {
+		if err := cdsm.Close(); err != nil {
+			t.Error(err)
+		}
+	}()
+
+	var locs []uint64
+
+	for i := 0; i < 8; i++ {
+		loc, err := cdsm.Insert(&cachetestobj{i, "test"})
+		if err != nil {
+			t.Error(err)
+			return
+		}
+		locs = append(locs, loc)
+	}
+
+	var ret cachetestobj
+
+	// Fill the cache and touch entries in the middle of the list
+
+	for _, i := range []int{0, 1, 2, 1, 2, 3, 4, 5, 6, 7} {
+		if err := cdsm.Fetch(locs[i], &ret); err != nil {
+			t.Error(err)
+			return
+		}
+	}
+
+	// The three most recently fetched objects should be cached
+
+	for i, loc := range locs {
+		_, err := cdsm.FetchCached(loc)
+		if cached := err == nil; cached != (i >= 5) {
+			t.Error("Unexpected cache state for object", i, "cached:", cached)
+		}
+	}
+
+	// Walk the linked list forward and backward and compare with the map
+	// (the walks are bounded so that a cycle cannot hang the test)
+
+	forward := 0
+	for e := cdsm.firstentry; e != nil && forward <= len(cdsm.cache); e = e.next {
+		if _, ok := cdsm.cache[e.location]; !ok {
+			t.Error("Unexpected entry in linked list:", e.location)
+			return
+		}
+		forward++
+	}
+
+	backward := 0
+	for e := cdsm.lastentry; e != nil && backward <= len(cdsm.cache); e = e.prev {
+		backward++
+	}
+
+	if forward != len(cdsm.cache) || backward != len(cdsm.cache) {
+		t.Error("Linked list does not match the cache:", forward, backward, len(cdsm.cache))
+	}
+}
